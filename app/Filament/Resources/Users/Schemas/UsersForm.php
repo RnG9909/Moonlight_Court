@@ -100,6 +100,48 @@ class UsersForm
                             ->dehydrated(fn ($state) => filled($state))
                             ->maxLength(255),
                     ]),
+
+                // Google connection — only visible on EDIT (you can't connect
+                // Google for a user that doesn't have a row yet). Shows
+                // current connection state + a button that hands off to the
+                // OAuth controller. Generated docs go into the connected
+                // Google account's Drive.
+                Section::make('Google account')
+                    ->description('Connect a Google account to enable "Export to Google Doc" from the Story Crawler. Docs are created in this account\'s Drive.')
+                    ->collapsible()
+                    ->collapsed()
+                    ->hiddenOn('create')
+                    ->visible(fn ($record) => $record !== null && (int) $record->id === (int) auth()->id())
+                    ->schema([
+                        Placeholder::make('google_status')
+                            ->label('Status')
+                            ->content(fn ($record) => $record?->hasGoogleConnection()
+                                ? 'Connected as ' . ($record->google_email ?: '(email not returned)')
+                                : 'Not connected.')
+                            ->columnSpanFull(),
+
+                        Placeholder::make('google_actions')
+                            ->hiddenLabel()
+                            ->content(function ($record) {
+                                if (! config('google.client_id')) {
+                                    return new \Illuminate\Support\HtmlString(
+                                        '<span class="text-amber-600 dark:text-amber-400">Google integration not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.</span>'
+                                    );
+                                }
+                                if ($record?->hasGoogleConnection()) {
+                                    return new \Illuminate\Support\HtmlString(
+                                        '<form method="POST" action="' . route('google.disconnect') . '" style="display:inline">' .
+                                        csrf_field() .
+                                        '<button type="submit" class="fi-btn fi-btn-color-danger fi-btn-size-sm fi-btn-style-outlined" style="padding:0.4rem 0.75rem;border:1px solid #dc2626;color:#dc2626;border-radius:0.5rem;">Disconnect Google</button>' .
+                                        '</form>'
+                                    );
+                                }
+                                return new \Illuminate\Support\HtmlString(
+                                    '<a href="' . route('google.redirect') . '" class="fi-btn fi-btn-color-primary fi-btn-size-sm" style="padding:0.4rem 0.75rem;background:#0ea5e9;color:white;border-radius:0.5rem;text-decoration:none;">Connect Google</a>'
+                                );
+                            })
+                            ->columnSpanFull(),
+                    ]),
             ]);
     }
 

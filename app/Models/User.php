@@ -43,6 +43,10 @@ class User extends Authenticatable
         'wp_description',
         'wp_sync_username',
         'wp_sync_app_password',
+        'google_access_token',
+        'google_refresh_token',
+        'google_token_expires_at',
+        'google_email',
     ];
 
     /**
@@ -70,7 +74,23 @@ class User extends Authenticatable
             // attribute is accessed by code that holds APP_KEY (this app).
             // Activity logging never reads it (it's not in $logFillable).
             'wp_sync_app_password' => 'encrypted',
+            // Same protection for Google OAuth tokens — a leaked DB row
+            // should NOT grant Google API access.
+            'google_access_token' => 'encrypted',
+            'google_refresh_token' => 'encrypted',
+            'google_token_expires_at' => 'datetime',
         ];
+    }
+
+    /**
+     * True when this user has connected their Google account AND the refresh
+     * token is still on file. The access token may be expired (we'll refresh
+     * it on demand) — only the refresh token gates "can we still talk to
+     * Google APIs as this user?".
+     */
+    public function hasGoogleConnection(): bool
+    {
+        return ! empty($this->google_refresh_token);
     }
 
     public function mustChangePassword(): bool

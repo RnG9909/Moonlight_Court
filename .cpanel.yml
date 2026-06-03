@@ -1,0 +1,65 @@
+---
+# cPanel Git deployment configuration
+#
+# When you click "Deploy HEAD Commit" in cPanel's Git Version Control UI,
+# the cloned repository at /home/whitemo1/repositories/mlc-app is updated to
+# the latest pushed commit, then the `tasks` below run in order.
+#
+# This file replaces the SSH-based deploy.sh for shared cPanel hosting where
+# SSH is unavailable. Each task runs in the repo directory.
+#
+# Customize the paths for your cPanel account:
+#   DEPLOY_PATH    = where the live application code lives
+#   PHP_BIN        = full path to PHP 8.2 binary (find via cPanel → MultiPHP)
+#   COMPOSER_BIN   = full path to composer (run `which composer` once via Cron)
+
+deployment:
+  tasks:
+    # Variables — change these once at the top
+    - export DEPLOY_PATH=/home/whitemo1/mlc-app
+    - export PHP_BIN=/usr/local/bin/ea-php82
+    - export COMPOSER_BIN=/usr/local/bin/composer
+
+    # 1. Rsync the freshly pulled repo into the live deploy path. Excludes
+    #    `.git/` (no point), `node_modules/` (not needed in production), and
+    #    the `.env` file (never overwrite secrets).
+    - /bin/rsync -av --delete \
+        --exclude='.git/' \
+        --exclude='node_modules/' \
+        --exclude='.env' \
+        --exclude='storage/app/' \
+        --exclude='storage/framework/cache/' \
+        --exclude='storage/framework/sessions/' \
+        --exclude='storage/framework/views/' \
+        --exclude='storage/logs/' \
+        /home/whitemo1/repositories/mlc-app/ $DEPLOY_PATH/
+
+    # 2. Install / update Composer dependencies in production mode.
+    #    --no-dev skips testing/dev tools, --optimize-autoloader builds the
+    #    classmap that makes class loading faster.
+    - cd $DEPLOY_PATH && $COMPOSER_BIN install --no-interaction --no-dev --optimize-autoloader --prefer-dist
+
+    # 3. Database migrations. --force is required in non-interactive contexts
+    #    (cPanel deploys can't answer the "are you sure?" prompt).
+    - cd $DEPLOY_PATH && $PHP_BIN artisan migrate --force
+
+    # 4. Refresh Laravel's caches. optimize:clear wipes anything stale from
+    #    the previous deploy, then we build fresh production caches for
+    #    config / routes / views / events.
+    - cd $DEPLOY_PATH && $PHP_BIN artisan optimize:clear
+    - cd $DEPLOY_PATH && $PHP_BIN artisan config:cache
+    - cd $DEPLOY_PATH && $PHP_BIN artisan route:cache
+    - cd $DEPLOY_PATH && $PHP_BIN artisan view:cache
+    - cd $DEPLOY_PATH && $PHP_BIN artisan event:cache
+
+    # 5. Storage symlink — only created on first deploy. The `[ -L ]` test is
+    #    a Bash short-circuit: if the symlink already exists, skip the command.
+    - cd $DEPLOY_PATH && [ -L public/storage ] || $PHP_BIN artisan storage:link
+
+    # 6. Queue restart signal. The cron-based worker picks this up on its
+    #    next tick and exits cleanly so new code is loaded on respawn.
+    - cd $DEPLOY_PATH && $PHP_BIN artisan queue:restart
+
+    # 7. Ensure storage and bootstrap/cache stay writable. Permissions
+    #    sometimes drift after rsync if the source files had stricter perms.
+    - chmod -R 775 $DEPLOY_PATH/storage $DEPLOY_PATH/bootstrap/cache
